@@ -8,9 +8,7 @@ The worked example is Cadenza 3.0.0 (giorgia/Cadenza#123). Most of that release 
 
 `/ios-genesis <target-project-path> release [<version>]` — the description's first word is `release`. A description that reads like a release request without the keyword ("ship 3.0 to the App Store", "prepare the store submission") gets one `AskUserQuestion`: start a release run, or treat it as a feature. The project must already exist and build; a release run never scaffolds.
 
-A release run sets `mode: "release"` and `lane: "release"` in `state.json`, skips the architect classification and the Step 0 brainstorming interview (the `release_intake` questions replace them), and runs the phases below in order, each followed by the standard checkpoint (`checkpoints.md`) unless the phase is a **gate**, which has its own stricter question.
-
-The `release_manager` phase that ends a `new_app` run (and is opt-in after `feature_addition`) still writes only the readiness checklist. Its checkpoint offers to start a release run next.
+A release run sets `mode: "release"` and `lane: "release"` in `state.json`, and starts with the `release_intake` questions, and runs the phases below in order, each followed by the standard checkpoint (`checkpoints.md`) unless the phase is a **gate**, which has its own stricter question.
 
 ## Gates: what needs the user's explicit OK
 
@@ -54,12 +52,13 @@ Code fixes found by phases 3–5 (a missing privacy reason, a data-loss bug, a r
 2. **Ask up front** *(3.0.0)*, one `AskUserQuestion` per decision, recommendation first:
    - **Version.** Read the live version from the iTunes lookup (`https://itunes.apple.com/lookup?id=<app_id>`) and the repo's current `MARKETING_VERSION`. Propose patch / minor / major with a reason (several new user-facing features, a minimum-OS change or a data migration argue for a major). Build number resets to 1 on a new marketing version; it increments only for a resubmission of the same version.
    - **Positioning.** One line: what this version leads with on the product page (3.0.0: "import first, hands-free counting second"). It drives the store copy, screenshot order and keywords.
-   - **Blocking issues.** Which open issues or known bugs must be fixed before this ships. Fixing them is feature work: run it through the quick lane or the full pipeline on the release branch *before* `release_audit`, not inside the release phases.
+   - **Blocking issues.** Which open issues or known bugs must be fixed before this ships. Fixing them is feature work: do it in a normal Claude Code session (Apple's Xcode plugin covers build, test and simulator) and merge it *before* `release_audit`, not inside the release phases.
    - **Locales**, and whether the run makes screenshots, Duo sets, creatives, an ASO pass.
 3. **Branch.** `git fetch origin`, then create `release/<version>` from the latest `origin/<default>` (never from a stale local default, never from a feature branch). If it exists, ask: reuse it or suffix `-2`. Persist as the working branch.
 4. **Previous release.** Record the previous App Store version and its git tag (`v<prev>`). If the tag is missing, ask which commit shipped; the upgrade check needs it.
 5. **Release preflight** (`release-preflight.md`): credentials, app access, App ID capabilities, signing paths. Print its block.
 6. Copy the per-project config the scripts need if missing: `scripts/asc/asc-config.json` from `scripts/asc-config.example.json` (no secrets), filled from `project.yml`/the entitlements files and the user's app id.
+7. If the project's `CLAUDE.md` still says to route all work through the `ios-genesis` skill (provisioned by 0.7.3–0.8.0), tell the user once that feature work no longer runs here and the line is theirs to update. Don't edit it.
 
 Checkpoint: the intake answers, the branch and base SHA, the preflight block, and the phase plan with its gates.
 
@@ -84,7 +83,7 @@ Every ✗ is a finding: code fixes go to the developer (above); the rest become 
 `ios-test-engineer` with `dispatch_type: upgrade_check`, `previous_ref` (the previous release's tag) and `scheme`. An update must keep the user's data *(3.0.0: adding an App Group entitlement made SwiftData's default `ModelConfiguration(groupContainer: .automatic)` open a new, empty store in the group container; updating 2.0.0 users would have lost their whole history. Fixed by moving the store to the App Group with a one-time copy of the old store, WAL and SHM first)*.
 
 1. `git worktree add <tmp> <previous_ref>`, build it for the simulator, install it on a fresh simulator (`simctl erase` first).
-2. Put **real data** in it: drive the app (XcodeBuildMCP, or the DEBUG router's seed routes if the old build has them) to create records of every persisted type. Record what was created.
+2. Put **real data** in it: drive the app (Xcode's MCP tools or XcodeBuildMCP, per the capability preflight, or the DEBUG router's seed routes if the old build has them, see `debug-screen-router.md`) to create records of every persisted type. Record what was created. The test engineer has no MCP grants, so a UI-driven version of this step runs in the orchestrator's session between steps 1 and 3 (`capability-preflight.md`).
 3. `simctl install` the new build **over** it: no uninstall, no erase. Launch.
 4. Check every record survived and is usable (read through the UI or the app's container: `simctl get_app_container <udid> <bundle> data` and, for App Groups, `groups`). Relaunch twice.
 5. Run any migration tests the project has.
@@ -123,7 +122,7 @@ Checkpoint: the copy per locale with character counts, the check output, the `pl
 
 1. Copy the templates into the project if absent: `scripts/screenshots/capture.sh` → `docs/appstore-screenshots/capture.sh`, `compose.py` and a `shots.json` started from `shots.example.json`. The **look is project-specific**: fonts, colors and layout come from the app's design system and the user's approval, not from the template's defaults.
 2. **Shot list** from the positioning: what each shot shows, its caption per locale. Shots 1–3 appear in search results, so they carry the story. Present the list at the checkpoint before capturing.
-3. **Capture** through the DEBUG router (`-ios-genesis-screen <Name>`) on the simulator whose native size is the largest slot (iPhone Pro Max class, 1320×2868), per locale (`--locale`), with the status bar overridden to 9:41 and permissions pre-granted. Duo: `--display primary` for the outer display, `primary-1` for the open one; folding is done by hand in Simulator.app, and display ids can swap after folding, so check each raw's pixel size.
+3. **Capture** through the DEBUG router (`-ios-genesis-screen <Name>`, `debug-screen-router.md`) on the simulator whose native size is the largest slot (iPhone Pro Max class, 1320×2868), per locale (`--locale`), with the status bar overridden to 9:41 and permissions pre-granted. Duo: `--display primary` for the outer display, `primary-1` for the open one; folding is done by hand in Simulator.app, and display ids can swap after folding, so check each raw's pixel size.
 4. **Device-only shots** (live sensor readings, real video) are user captures: list exactly which, the path to drop each at, and the minimum resolution. Never fake a hardware-only state in the simulator.
 5. **Compose** with `compose.py`: per-locale sets in every slot, Duo outer/inner sets, header (3840×1646) and search (3840×2560) creatives. The status bar is cropped with a top margin. Third-party creator handles, faces and anyone else's content are blurred (`redact`), because advertising with them needs permission (Guideline 5.2).
 6. `compose.py --verify`, then look at every image. Screenshots must show the real shipping UI (Guideline 2.3.3): a raw from an older version, or a screen whose controls changed, is a blocker *(3.0.0: shot 2 still showed 2.0.0's controls)*.

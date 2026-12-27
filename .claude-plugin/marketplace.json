@@ -7,7 +7,7 @@
     {
       "name": "ios-genesis",
       "source": "./",
-      "description": "Orchestrates a team of iOS specialist subagents via /ios-genesis, including simulator-in-the-loop visual verification."
+      "description": "Release runs for iOS apps via /ios-genesis: audit, upgrade check, store assets, App Store Connect sync and build upload, stopping before submission."
     }
   ]
 }

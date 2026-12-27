@@ -1,5 +1,7 @@
 # Context Contract
 
+> **Since 0.9.0** ios-genesis runs only release runs (`release-flow.md`). Sections here about `new_app`, `feature_addition`, the quick lane, task-graph waves, the architect, UI designer or visual verifier describe the retired pipeline. They stay so older `state.json` files still read correctly; their reference docs and agents are in 0.8.0 (commit `c6f9b81`).
+
 How the orchestrator and subagents move context so that no agent ever loads the whole project. The governing principle: **never let an agent explore — make exploration unnecessary by giving it a cheap map and a precise way to jump.** The orchestrator carries *handles* (file paths + section anchors), never file or doc bodies; each worker opens with exactly its slice loaded.
 
 This doc is the canonical description of the scheme; `SKILL.md`, `orchestration-flow.md`, `state-schema.md`, `checkpoints.md`, and the agent prompts point here instead of restating it. Load it as needed.
