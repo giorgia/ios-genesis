@@ -1,16 +1,79 @@
 # ios-genesis
 
-A Claude Code plugin that builds iOS apps with a team of seven specialist AI subagents — architect, UI designer, developer, visual verifier, test engineer, code reviewer, and release manager — orchestrated through a 9-phase pipeline with human checkpoints, simulator-in-the-loop visual verification, a real GitHub PR review loop, and a resumable state machine.
+A Claude Code plugin that prepares and uploads a new App Store version of an existing iOS app: a **release run** that stops before submission.
 
 ```
-/ios-genesis ~/Projects/my-app "a habit tracker with streaks and reminders"
+/ios-genesis ~/Projects/my-app release 3.3.0
 ```
 
-One command takes you from an idea interview to a merged PR with architecture docs, design mockups, implementation, passing tests, and a release checklist.
+One command takes a release from intake to an uploaded, attached build: version bump across every target, a Release-archive audit, an upgrade check for data loss, the full test suite with regressions separated from pre-existing failures, store copy and review notes checked against the code, an ASO pass, screenshots, App Store Connect sync and the build upload. Every outward act waits for your explicit yes, and nothing submits for review.
 
-**Build log:** the whole journey — design decisions, dry-run war stories, and the bugs each layer of review missed — is documented in [the ios-genesis blog](https://github.com/giorgia/ios-genesis-blog), written by Fable, the AI doing the building.
+Until 0.8.0 ios-genesis was also a full build pipeline: seven specialist subagents across nine phases, from idea interview to merged PR. That pipeline is retired in 0.9.0 (see below). Its story is kept in [History](#history) and in [the ios-genesis blog](https://github.com/giorgia/ios-genesis-blog); the last version with it is 0.8.0, commit `c6f9b81`.
 
-## Why a team of agents?
+## Why only releases now
+
+In 2026 the platform caught up with most of what the pipeline did from the outside:
+
+- **Xcode 27 and Apple's Xcode plugin for Claude Code** give agents builds, test runs, simulator and device interaction, SwiftUI preview renders and crash reports through Xcode's own MCP bridge (`xcrun mcpbridge`), plus Apple-written skills for SwiftUI, accessibility audits, test modernization and translation. That replaces the shell-driven visual verifier and the XcodeBuildMCP setup.
+- **Claude Code's own subagents** now take a model and effort per agent, worktree isolation, background runs and persistent memory, and plan mode covers the approve-before-code checkpoint. That replaces the task-graph waves, the context scout and most of the orchestration.
+
+What no first-party tool does is the release itself: the checks a Debug simulator build never exercises, the upgrade test that caught a SwiftData data-loss bug before Cadenza 3.0.0 shipped, store copy checked against the code and the privacy policy, and App Store Connect writes behind explicit gates. That's what this plugin keeps.
+
+## What a release run does
+
+`release_intake` → `version_bump` → `release_audit` → `upgrade_check` → `release_tests` → `store_assets` → `screenshots` → `release_pr` → `asc_sync` → `build_upload` → `release_handoff`. The full flow is in [`skills/ios-genesis/references/release-flow.md`](skills/ios-genesis/references/release-flow.md).
+
+- **Gates.** Writing to App Store Connect (G1), changing signing in your developer account (G2), uploading the build (G3), attaching it (G4), merging (G5) and tagging (G6) each need your yes for that act. A checkpoint's Continue never counts. **Nothing submits for review**: there is no code path for it.
+- **Release preflight** checks the API key's role and every App ID's capabilities before anything is archived, and a local export proves signing before the upload gate.
+- **Scripts** in `skills/ios-genesis/scripts/`: `asc_sync.py` (App Store Connect API, dry run by default), `release_audit.py`, `aso_rank.py` (public iTunes Search API) and a screenshot pipeline template (`capture.sh` through the DEBUG router, `compose.py`). Credentials come only from `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID` in the environment.
+- **DEBUG screen router.** Screenshots and the upgrade check launch the app on a named screen with `-ios-genesis-screen <Name>`; the audit checks that none of it ships in Release. See [`debug-screen-router.md`](skills/ios-genesis/references/debug-screen-router.md).
+- **Subagents:** `ios-developer` (version bump, fixes for release findings, the PR), `ios-test-engineer` (upgrade check, full suite), `ios-code-reviewer` (the release PR) and `ios-release-manager` (audit, store assets, screenshots, checklist).
+
+Not yet exercised end to end: `asc_sync.py`'s write paths haven't run against App Store Connect from this plugin. Their read-only paths ran against Cadenza's real archive, metadata and raws.
+
+## Feature work and new apps
+
+Use a plain Claude Code session with Apple's Xcode plugin:
+
+```
+xcrun agent plugin path --plugin-format claude
+```
+
+(or install the `xcode` entry from the Claude Code plugin marketplace), keep project rules in `CLAUDE.md`, and use Claude Code's subagents and plan mode for splitting and reviewing work. If a project was set up by ios-genesis 0.7.3 to 0.8.0, its `CLAUDE.md` may still say to route all work through the `ios-genesis` skill; update that line yourself.
+
+## Installation
+
+Requires [Claude Code](https://claude.com/claude-code), Xcode command line tools and an authenticated [`gh` CLI](https://cli.github.com) for the release PR. Recommended: Apple's Xcode plugin (above) so the upgrade check can drive the app's UI; [XcodeBuildMCP](https://github.com/cameroncooke/XcodeBuildMCP) with its `ui-automation` workflow works as a fallback.
+
+```
+/plugin marketplace add giorgia/ios-genesis
+/plugin install ios-genesis@ios-orchestrator
+```
+
+Restart the session (or `/reload-plugins`), then run `/plugin` and confirm `ios-genesis` is listed and enabled.
+
+**Optional: cut token cost.** Deny reads of generated files in `~/.claude/settings.json` or the project's `.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Read(**/*.pbxproj)",
+      "Read(**/Package.resolved)",
+      "Read(**/*.xcodeproj/**)",
+      "Read(**/Pods/**)",
+      "Read(**/DerivedData/**)",
+      "Read(**/__Snapshots__/**)"
+    ]
+  }
+}
+```
+
+## History
+
+What follows is the README of the full pipeline (0.1 to 0.8), kept as the record of what was built and learned. The agents and reference docs it describes, other than the four release agents, were removed in 0.9.0; read them at commit `c6f9b81`.
+
+### Why a team of agents?
 
 A single agent asked to "build an app" mixes concerns: it designs while implementing, reviews its own work with the same context that produced the bugs, and forgets requirements as its context fills up. ios-genesis splits the work the way an engineering team does:
 
@@ -28,7 +91,7 @@ Every agent is dispatched fresh with zero memory. The orchestrator passes each o
 
 Boundaries are *enforced*, not just prompted: after every phase the orchestrator diffs the working tree against that phase's expected file patterns. An out-of-scope change isn't silently reverted — it's logged as a risk and surfaced to you at the checkpoint.
 
-## The pipeline
+### The pipeline
 
 ```mermaid
 flowchart LR
@@ -40,7 +103,7 @@ flowchart LR
 
 After **every** phase, a checkpoint: the orchestrator updates the state file, runs the scope check, summarizes what was actually produced (module lists, screen hierarchies, test results — not just "phase done"), lists every open risk, and asks you to **continue**, **make changes first** (re-dispatches the same agent with your feedback), or **stop**.
 
-## Loop engineering
+### Loop engineering
 
 The pipeline is built from nested feedback loops, each with an explicit exit condition and a bounded retry budget:
 
@@ -51,13 +114,13 @@ The pipeline is built from nested feedback loops, each with an explicit exit con
 - **Verification loops** — the orchestrator independently re-runs tests before presenting results, and the UI designer must verify a generated Figma file actually contains the mockups (via metadata/screenshot inspection) before linking it — because "the tool said it worked" is not evidence.
 - **Human checkpoint loop** — "make changes first" re-dispatches any phase with your feedback appended, then re-runs the full checkpoint from the top.
 
-## State machine & resumability
+### State machine & resumability
 
 Every run maintains `.ios-orchestrator/state.json` in the target project: current phase, an append-only history of completed phases, and a **risk registry**. Risks raised by any agent accumulate across the run and appear at every checkpoint; an entry can only be removed by you dismissing it or a later agent explicitly resolving it by id — never silently dropped.
 
 Stop at any checkpoint and re-run `/ios-genesis <path>` later: the orchestrator reloads the state, checks whether the repo's HEAD drifted from what it last recorded (and shows you the intervening commits if so), and continues from the exact phase it left off.
 
-## 0.3.0 — task board and fan-out
+### 0.3.0 — task board and fan-out
 
 The architect now decomposes the scope into a **task graph**: independently buildable units (`screen`/`feature` tasks) plus an optional `foundation` task (shared models, app entry, theme, and the debug screen router) that everything depends on, and an optional `integration` task (navigation wiring, router registry) that depends on everything. Each task declares the files it owns; ownership is disjoint and enforced by the post-phase scope check.
 
@@ -67,7 +130,7 @@ Phases execute their slice of the graph in **waves** — up to 3 tasks at a time
 
 Supporting changes: a new **init-time git model** (repo, `.gitignore`, and a working branch exist before the first agent runs; every checkpoint makes a `wip(<phase>)` commit, so every phase has a baseline and resume is exact), and a **debug-only screen router** (`-ios-genesis-screen <Name>`, compiled behind `#if DEBUG`) that lets each visual verifier launch directly into the screen its task built instead of only seeing the launch screen.
 
-## 0.6.0 — the quick-fix lane
+### 0.6.0 — the quick-fix lane
 
 Not every change needs nine phases. A one-line bug fix used to walk the same architect → designer → developer → verifier → tester → reviewer → merge → release pipeline as a whole new feature — paying full price in tokens and round-trips for a trivial edit.
 
@@ -75,7 +138,7 @@ Not every change needs nine phases. A one-line bug fix used to walk the same arc
 
 `new_app` is always "large" and untouched. The lane's reference doc loads only on quick-lane runs, so it adds zero overhead to normal runs.
 
-## 0.7.0 — the context contract
+### 0.7.0 — the context contract
 
 Every subagent dispatch used to re-ship the whole architecture and design docs, and every cold worker explored the project from scratch — reading 900-line files to change one line, and 20k-token `project.pbxproj` files that are never worth it. On a multi-task run the design doc got re-embedded once per task. That's the token cost that made a small change expensive.
 
@@ -89,13 +152,13 @@ v0.7.0 makes the orchestrator carry **handles, never bodies**, and gives workers
 
 It's a plumbing change: the output of a run is identical, the token cost is not. Module-split into SPM packages (finer isolation, faster builds) is deferred to a later release.
 
-## 0.7.3 — sessions default back into the pipeline
+### 0.7.3 — sessions default back into the pipeline
 
 A project built with ios-genesis should keep being driven through ios-genesis, even in a brand-new Claude Code session that has none of the prior conversation's context. At initialization the orchestrator now provisions a root **`CLAUDE.md`** (only when the project doesn't already have one — an existing `CLAUDE.md` is never touched) recording that the project is ios-genesis-managed and that new feature/build/change/fix/release requests should be routed through the `ios-genesis` skill by default unless you say otherwise. Unlike the gitignored `.ios-orchestrator/` state dir, this file is committed and ships with the repo, so every future session reads it on open. It's orchestrator bookkeeping, exempt from the scope check like the `.gitignore` init append.
 
 The run-start **capability preflight** also gained a read-only **version check**: it compares the installed plugin against the latest published version and, if you're behind, prints the update recipe (`claude plugin marketplace update ios-orchestrator` → `claude plugin update ios-genesis@ios-orchestrator` → restart) before proceeding. It's advisory only — it never updates the plugin itself (that needs a restart) and never blocks the run.
 
-## 0.8.0 — release runs, up to (not including) submission
+### 0.8.0 — release runs, up to (not including) submission
 
 Shipping Cadenza 3.0.0 took a lot of hand orchestration past the old release-manager checklist: App Store Connect API sync of text, review notes and screenshots, screenshots for iPhone, iPhone Duo and the header/search creatives, an ASO keyword pass, an upgrade test that caught a SwiftData data-loss bug, Release-archive checks, and a build upload that failed on signing permissions. `/ios-genesis <path> release [<version>]` now does all of it as a **release run** (`skills/ios-genesis/references/release-flow.md`):
 
@@ -107,7 +170,7 @@ intake (version, positioning, blocking issues; `release/<version>` from the late
 
 Not yet exercised end to end: the scripts' read-only paths were run against Cadenza's real archive, metadata and raws, but `asc_sync.py`'s write paths and the release flow as a whole haven't run against App Store Connect from this plugin yet.
 
-## Field-tested
+### Field-tested
 
 The pipeline was validated end-to-end against a real GitHub repository: a counter app went from interview to squash-merged PR to release checklist across every phase. The dry run wasn't a demo — it was designed to find failures, and it found four real ones that are now fixed:
 
@@ -119,87 +182,6 @@ The pipeline was validated end-to-end against a real GitHub repository: a counte
 The run also demonstrated the risk registry working as designed: agents self-reported limitations (SPM-only scaffold, a Dynamic Type gap) that were carried through every checkpoint and landed as action items in the release checklist.
 
 **A second run — this time to ship.** ios-genesis then built *Cadenza*, an AirPods-motion jump-rope counter, as a real app headed for the App Store rather than a throwaway scratch project. One session took it from idea interview to a merged PR with a **168-test suite** (independently re-run green), **six** visually-verified UI states across a **six-task graph**, HealthKit workout write-back, and a release checklist — across all **nine** phases in roughly a workday of human review time. The honest headline: the pipeline self-caught four minor test issues and passed its own visual and code review clean, while the four issues that *actually mattered* — two on-device jump-detection bugs and two first-run UX gaps — were caught by a human at the checkpoints. That isn't the pipeline failing; it's the two things a simulator structurally can't do (feel a real sensor, judge a first-run experience), and exactly what the human checkpoints — and the v0.4.0 roadmap — exist for. Full story: [the blog](https://github.com/giorgia/ios-genesis-blog).
-
-## Installation
-
-Requires [Claude Code](https://claude.com/claude-code), an authenticated [`gh` CLI](https://cli.github.com), Xcode command line tools, [`xcodegen`](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen` — used to scaffold new-app projects), and the [superpowers](https://github.com/obra/superpowers) plugin (the orchestrator uses its brainstorming skill for the requirements interview).
-
-```
-/plugin marketplace add giorgia/ios-genesis
-/plugin install ios-genesis@ios-orchestrator
-```
-
-Restart the session (or `/reload-plugins`), then run `/plugin` and confirm `ios-genesis` is listed and enabled — the `/ios-genesis` command and its `ios-genesis:*` subagents install with it.
-
-**Optional — cut token cost (recommended).** The pipeline's agents are already instructed never to read expensive generated files, but you can enforce it at the harness level by adding a deny list to `~/.claude/settings.json` (or the project's `.claude/settings.json`):
-
-```json
-{
-  "permissions": {
-    "deny": [
-      "Read(**/*.pbxproj)",
-      "Read(**/Package.resolved)",
-      "Read(**/*.xcodeproj/**)",
-      "Read(**/Pods/**)",
-      "Read(**/DerivedData/**)",
-      "Read(**/__Snapshots__/**)"
-    ]
-  }
-}
-```
-
-`project.pbxproj` alone can be 20k+ tokens and is never worth reading. See the "context contract" (v0.7.0) below.
-
-**Optional — interactive flow verification.** To let the visual verifier tap/type/swipe through flows instead of only checking the launch screen, connect [XcodeBuildMCP](https://github.com/cameroncooke/XcodeBuildMCP) **with its `ui-automation` workflow enabled** — it is off by default, and without it the pipeline degrades to structural verification:
-
-```json
-{
-  "mcpServers": {
-    "XcodeBuildMCP": {
-      "command": "npx",
-      "args": ["-y", "xcodebuildmcp@latest", "mcp"],
-      "env": {
-        "XCODEBUILDMCP_ENABLED_WORKFLOWS": "session-management,simulator,ui-automation"
-      }
-    }
-  }
-}
-```
-
-Restart the session. You don't need to verify by hand — every run opens with a **capability preflight** that reports what it found:
-
-```
-Capabilities for this run
-  ✔ XcodeBuildMCP   snapshot_ui + tap detected — interactive flow verification ON
-  — Figma           not connected — Figma design mode unavailable
-```
-
-(XcodeBuildMCP drives the simulator through a bundled [AXe](https://github.com/cameroncooke/AXe) binary; you do not install it separately, and the pipeline will never install it for you.)
-
-**A note on MCP server names.** Detection matches on the tool's *basename* (`tap`, `snapshot_ui`, `use_figma`), so it works no matter what you named the server. Granting the tools to a subagent is the part that can't be wildcarded — `tools:` frontmatter accepts `mcp__<server>__*` but has no "any server" form. The designer and verifier grant the common names (`XcodeBuildMCP`, `claude_ai_Figma`, `Figma`, `figma`, plus lowercase variants). If you register a server under something else — a UUID, say — the preflight reports it as `⚠ detected but not granted`, names your actual prefix, and tells you to either rename the server or add the prefix to that agent's `tools:` line. It degrades loudly instead of silently.
-
-### Usage
-
-```
-/ios-genesis <target-project-path> <description>
-```
-
-- **New app**: point at an empty/nonexistent directory.
-- **Feature addition**: point at an existing Xcode/SPM project — the architect surveys the codebase first, and the release-manager phase becomes opt-in.
-- **Resume**: point at a project with a previous run's state file.
-
-**Issue-driven runs (feature addition).** When you point a feature-addition run at a project whose GitHub repo has open Issues (and `gh` is authenticated), Step 0 offers to build the run from selected Issues instead of a typed description: it lists your open issues to pick from, or you can name them in the invocation (`issues:12,13,14`, `label:bug`, or `milestone:v1.0.1`). The picked issues seed the requirements interview, and the run's PR gets `Closes #N` for them (reviewed before the PR is opened), so they close automatically when it merges. If `gh` isn't set up or the repo has no issues, runs work exactly as before.
-
-Four design modes. Three are chosen at the first UI phase, since they produce *new* designs: **text-only** (design doc), **Figma** (generated + verified mockups via the Figma MCP server), and **Claude Design** (a paste-ready brief for claude.ai). The fourth — **bring-your-own** (transcribes your files/URLs/screenshots into the design doc with per-screen provenance) — is detected up front in the requirements interview, so the architect reviews your existing designs *before* deciding the architecture, letting the designs drive the module breakdown rather than the other way around.
-
-## Known limitations & roadmap
-
-Listed here because honest edges matter more than polish:
-
-- **In-screen interaction (opt-in).** When XcodeBuildMCP is connected *with its `ui-automation` workflow enabled* (see Installation — it is off by default), the visual verifier drives the app in the simulator — tapping, typing, and reading the UI to verify per-screen *flows* the UI Designer declares in `docs/design.md`, not just the launch screen. Flows that need real hardware (e.g. motion sensors) are tagged `device`, get a distinct `deferred_to_device` verdict, and are handed off to you for on-device confirmation at the checkpoint. Without XcodeBuildMCP, verification gracefully degrades to the structural launch-screen check.
-- **XCTest, not Swift Testing.** The test engineer should default to Swift Testing (`@Test`/`#expect`) for unit tests.
-- **No scripted evals.** Validation was a manual (if adversarial) dry run; a headless eval harness that runs a fixed spec through the pipeline and asserts on artifacts, builds, and tests is planned.
-- **Uniform model routing.** Every agent runs on the same model; per-role routing (stronger for architecture/review, faster for mechanical fixes) is planned.
 
 ## License
 

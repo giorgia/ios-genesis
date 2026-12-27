@@ -1,5 +1,7 @@
 # PR-Based Review Flow
 
+> **Since 0.9.0** ios-genesis runs only release runs (`release-flow.md`). Sections here about `new_app`, `feature_addition`, the quick lane, task-graph waves, the architect, UI designer or visual verifier describe the retired pipeline. They stay so older `state.json` files still read correctly; their reference docs and agents are in 0.8.0 (commit `c6f9b81`).
+
 Covers the `pr_creation`, `code_review`, and `merge` phases.
 
 ## Prerequisite: gh CLI authenticated

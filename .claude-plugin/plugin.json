@@ -1,5 +1,5 @@
 {
   "name": "ios-genesis",
-  "description": "A team of specialist subagents (architect, UI designer, developer, visual verifier, test engineer, code reviewer, release manager) orchestrated by /ios-genesis to build new iOS apps, add features to existing ones, or prepare and upload App Store releases (stopping before submission), with per-phase checkpoints, simulator-in-the-loop visual verification, a GitHub PR review loop, a live task board, and parallel wave execution.",
-  "version": "0.8.0"
+  "description": "Release runs for an existing iOS app via /ios-genesis <path> release: version bump, Release-archive audit, upgrade data-loss check, full suite, store copy, ASO, screenshots, App Store Connect sync and build upload, each outward act behind an explicit gate, stopping before submission.",
+  "version": "0.9.0"
 }
